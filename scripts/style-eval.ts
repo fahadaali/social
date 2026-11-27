@@ -22,6 +22,7 @@ import {
   reviewUser,
   type StyleReview,
 } from '../src/prompts/review.ts';
+import { linkedinMaxWords } from '../src/prompts/fidelity.ts';
 import { stripComments, writerSystemPrompt } from '../src/prompts/shared.ts';
 import { checkStyle } from '../src/style.ts';
 import { checkDraftLimits, parseDraftContent, type DraftContent } from '../src/text.ts';
@@ -88,13 +89,13 @@ function write(messages: ClaudeMessage[], tag: string): Promise<DraftContent> {
   });
 }
 
-function review(c: DraftContent, tag: string): Promise<StyleReview> {
+function review(c: DraftContent, tag: string, ideaText: string): Promise<StyleReview> {
   calls++;
   return claudeJson(env, {
     model,
     system: reviewerSystem,
     cacheSystem: true,
-    messages: [{ role: 'user', content: reviewUser(c) }],
+    messages: [{ role: 'user', content: reviewUser(c, ideaText) }],
     schema: REVIEW_SCHEMA,
     maxTokens: REVIEW_MAX_TOKENS,
     deadline: Date.now() + CALL_BUDGET_MS,
@@ -103,7 +104,10 @@ function review(c: DraftContent, tag: string): Promise<StyleReview> {
   });
 }
 
-const machineIssues = (c: DraftContent) => [...checkDraftLimits(c).filter((v) => v.hard), ...checkStyle(c)];
+const machineIssues = (c: DraftContent, ideaText: string) => [
+  ...checkDraftLimits(c, linkedinMaxWords(ideaText)).filter((v) => v.hard),
+  ...checkStyle(c),
+];
 
 interface IdeaResult {
   id: string;
@@ -118,9 +122,9 @@ interface IdeaResult {
 async function evaluate(idea: EvalIdea, index: number): Promise<IdeaResult> {
   const messages: ClaudeMessage[] = [{ role: 'user', content: draftUser({ id: index + 1, text: idea.text, pillar: idea.pillar }, []) }];
   let draft = await write(messages, `eval_${idea.id}`);
-  const issues = machineIssues(draft);
+  const issues = machineIssues(draft, idea.text);
   if (issues.length) draft = await write([...messages, ...fixViolationsTurn(draft, issues)], `eval_${idea.id}_fix`);
-  const firstReview = await review(draft, `eval_${idea.id}_review`);
+  const firstReview = await review(draft, `eval_${idea.id}_review`, idea.text);
   const summary = (c: DraftContent, r: StyleReview) => ({
     passed: r.passed,
     failed: r.failed.map((f) => f.id),
@@ -132,9 +136,9 @@ async function evaluate(idea: EvalIdea, index: number): Promise<IdeaResult> {
   let finalReview = firstReview;
   if (firstReview.failed.length) {
     const second = await write([...messages, ...reviewFixTurn(draft, firstReview)], `eval_${idea.id}_review_fix`);
-    const secondReview = await review(second, `eval_${idea.id}_review2`);
+    const secondReview = await review(second, `eval_${idea.id}_review2`, idea.text);
     // القاعدة نفسها في البوت: لا تُقبل نسخة بمخالفات آلية أكثر، ثم الأقل في بنود المدقّق
-    const rank = (c: DraftContent, r: StyleReview) => machineIssues(c).length * 10 + r.failed.length;
+    const rank = (c: DraftContent, r: StyleReview) => machineIssues(c, idea.text).length * 10 + r.failed.length;
     if (rank(second, secondReview) <= rank(draft, firstReview)) {
       final = second;
       finalReview = secondReview;
