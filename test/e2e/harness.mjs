@@ -71,7 +71,7 @@ function schemaKind(body) {
 
 /** رد مدقّق الأسلوب: كل البنود ناجحة إلا ما في failed ({معرّف: دليل}). */
 export function reviewOutput(failed = {}) {
-  const ids = ['stance', 'practice', 'specific', 'opening', 'ending', 'constructions', 'voice'];
+  const ids = ['stance', 'coverage', 'practice', 'specific', 'opening', 'ending', 'constructions', 'voice'];
   return { checks: Object.fromEntries(ids.map((id) => [id, id in failed ? { pass: false, evidence: failed[id] } : { pass: true, evidence: 'متحقق' }])) };
 }
 

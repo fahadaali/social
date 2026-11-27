@@ -30,12 +30,15 @@ test('a draft that passes the review is shown once with its score', () =>
     const preview = await formulate(bot);
     assert.equal(bot.anthropic('draft').length, 1);
     assert.equal(bot.anthropic('review').length, 1);
-    assert.match(preview, /🧭 الأسلوب: 7\/7/);
+    assert.match(preview, /🧭 الأسلوب: 8\/8/);
     const review = bot.anthropic('review')[0].body;
     assert.match(review.system[0].text, /مدقّق أسلوب صارم/);
     assert.match(review.system[0].text, /دليل الأسلوب/);
     assert.match(review.messages[0].content, /1\/ الحوكمة ليست أوراقاً تُحفظ/);
-    assert.deepEqual(await storedReview(bot), { passed: 7, total: 7, failed: [] });
+    assert.match(review.messages[0].content, /<idea>\n?الحوكمة في الجمعيات تبدأ من مصفوفة الصلاحيات/, 'the reviewer sees the idea to check coverage');
+    assert.match(bot.anthropic('draft')[0].body.messages[0].content, /الأمانة لنص الفكرة \(التقدير الآلي: رؤوس أقلام/);
+    assert.match(preview, /🧩 رؤوس أقلام ← تفصيل/);
+    assert.deepEqual(await storedReview(bot), { passed: 8, total: 8, failed: [] });
   }));
 
 test('failed review items are sent back with their evidence; the better reviewed version is kept', () =>
@@ -52,7 +55,7 @@ test('failed review items are sent back with their evidence; the better reviewed
     assert.doesNotMatch(fix[2].content, /موقف واضح/);
     assert.equal(bot.anthropic('review').length, 2);
     assert.match(preview, /رأيت مجلساً وقّع على مصفوفة صلاحيات/);
-    assert.match(preview, /🧭 الأسلوب: 7\/7/);
+    assert.match(preview, /🧭 الأسلوب: 8\/8/);
   }));
 
 test('a rewrite that reviews worse is discarded, and the preview names the items still missing', () =>
@@ -64,7 +67,7 @@ test('a rewrite that reviews worse is discarded, and the preview names the items
     const preview = await formulate(bot, [() => draftOutput(), () => draftOutput({ x_segments: ['نسخة أسوأ'] })]);
     assert.doesNotMatch(preview, /نسخة أسوأ/);
     assert.match(preview, /1\/ الحوكمة ليست أوراقاً تُحفظ/);
-    assert.match(preview, /🧭 الأسلوب: 6\/7، لم يتحقق: مثال من الممارسة/);
+    assert.match(preview, /🧭 الأسلوب: 7\/8، لم يتحقق: مثال من الممارسة/);
     assert.equal((await storedReview(bot)).failed[0].evidence, 'تعميم');
   }));
 

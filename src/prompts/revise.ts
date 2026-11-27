@@ -3,6 +3,7 @@
 
 import type { DraftContent } from '../text.ts';
 import { FORMAT_RULES, type IdeaInput } from './draft.ts';
+import { fidelitySection, REVISE_FIDELITY } from './fidelity.ts';
 import { quote } from './shared.ts';
 
 export const REVISE_RULES = `المهمة: عدّل المسودة الحالية وفق ملاحظات المالك، وأعد المسودة كاملة بالمخطط نفسه.
@@ -10,7 +11,8 @@ export const REVISE_RULES = `المهمة: عدّل المسودة الحالي�
 - إذا كانت الملاحظات عن الصياغة أو الأسلوب أو أن النص يبدو مكتوباً آلياً، فأعد كتابة كل جملة بعبارة جديدة وفق دليل الأسلوب، وأبقِ الفكرة والمعلومات كما هي. ابدأ بافتتاحية مختلفة، وغيّر بناء الجمل لا مفرداتها فقط.
 - إذا حددت الملاحظات موضعاً (الافتتاحية، أو تغريدة بعينها، أو منصة واحدة)، فعدّله وأبقِ ما عداه.
 - إذا لم تحدد الملاحظات منصة، فهي تنطبق على X ولينكدن وسناب جميعاً.
-- كل ما تكتبه أو تعيد كتابته يلتزم بدليل الأسلوب، وخاصة قسم «عبارات وعادات ممنوعة».`;
+- كل ما تكتبه أو تعيد كتابته يلتزم بدليل الأسلوب، وخاصة قسم «عبارات وعادات ممنوعة».
+${REVISE_FIDELITY}`;
 
 /** حد ما يُعرض من الملاحظات السابقة على المسودة نفسها. */
 export const REVISE_HISTORY_MAX = 5;
@@ -42,6 +44,7 @@ export function reviseUser(
   return [
     REVISE_RULES,
     idea ? `المحور: ${idea.pillar ?? 'غير مصنّف'}\n\nالفكرة الأصلية (#${idea.id}):\n${quote('idea', idea.text)}` : '',
+    idea ? fidelitySection(idea.text) : '',
     `المسودة الحالية:\n${quote('draft', draftJson)}`,
     history,
     `ملاحظات المالك (بنصها):\n${quote('owner_notes', ownerNotes)}`,

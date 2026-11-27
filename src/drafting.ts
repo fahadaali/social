@@ -30,6 +30,7 @@ import {
   type StyleReview,
 } from './prompts/review.ts';
 import { REVISE_HISTORY_MAX, reviseUser } from './prompts/revise.ts';
+import { linkedinMaxWords } from './prompts/fidelity.ts';
 import { writerSystemPrompt } from './prompts/shared.ts';
 import { clearKeyboard, editMessageText, sendMessage } from './telegram.ts';
 import { checkStyle, requestedPhrases, similarity } from './style.ts';
@@ -67,6 +68,8 @@ interface CheckOptions {
   allowed?: readonly string[];
   /** مخالفات خاصة بالمهمة (مثل تعديل لم يغيّر شيئاً)، تُعامل كمخالفات الأسلوب. */
   extra?: (c: DraftContent) => Violation[];
+  /** نص الفكرة: يحدد حد كلمات لينكدن (المحتوى شبه الجاهز أطول)، ويُعرض على المدقّق ليتحقق من تغطية نقاطها. */
+  ideaText?: string | null;
 }
 
 /** مخالفات تستدعي إعادة الطلب: الطول المانع للنشر، والأسلوب، وما تضيفه المهمة. */
@@ -76,7 +79,7 @@ function retryViolations(c: DraftContent, opts: CheckOptions): Violation[] {
 
 /** الأولوية لمخالفات الطول المانعة للنشر، ثم لبقية المخالفات. الأقل أفضل. */
 const score = (c: DraftContent, opts: CheckOptions) =>
-  checkDraftLimits(c).filter((v) => v.hard).length * 100 + retryViolations(c, opts).length;
+  checkDraftLimits(c, linkedinMaxWords(opts.ideaText)).filter((v) => v.hard).length * 100 + retryViolations(c, opts).length;
 
 /**
  * توليد ثم تحقق برمجي (SPEC §10): الأطوال، والعبارات الممنوعة في دليل الأسلوب، وما تضيفه المهمة.
@@ -86,7 +89,7 @@ const score = (c: DraftContent, opts: CheckOptions) =>
 async function generateChecked(ctx: Ctx, messages: ClaudeMessage[], label: string, opts: CheckOptions = {}): Promise<DraftContent> {
   const started = Date.now();
   const first = await callWriter(ctx, messages, label);
-  const violations = checkDraftLimits(first);
+  const violations = checkDraftLimits(first, linkedinMaxWords(opts.ideaText));
   const styleViolations = retryViolations(first, opts);
   if (!violations.some((v) => v.hard) && styleViolations.length === 0) return first;
 
@@ -111,14 +114,14 @@ async function generateChecked(ctx: Ctx, messages: ClaudeMessage[], label: strin
 const MIN_REVIEW_MS = 20_000;
 
 /** مراجعة واحدة؛ لا ترمي: الفشل أو ضيق الوقت يعني «بلا مراجعة» ولا يمنع عرض المسودة. */
-async function reviewStyle(ctx: Ctx, content: DraftContent, label: string): Promise<StyleReview | null> {
+async function reviewStyle(ctx: Ctx, content: DraftContent, label: string, ideaText?: string | null): Promise<StyleReview | null> {
   if (!styleReviewEnabled(ctx.env) || remaining(ctx) < MIN_REVIEW_MS) return null;
   try {
     const review = await claudeJson(ctx.env, {
       model: draftModel(ctx.env),
       system: reviewSystemPrompt(VOICE_MD),
       cacheSystem: true,
-      messages: [{ role: 'user', content: reviewUser(content) }],
+      messages: [{ role: 'user', content: reviewUser(content, ideaText) }],
       schema: REVIEW_SCHEMA,
       maxTokens: REVIEW_MAX_TOKENS,
       deadline: ctx.deadline,
@@ -150,7 +153,7 @@ async function writeReviewed(
   const first = await generateChecked(ctx, messages, label, opts);
   const writeMs = Date.now() - started;
   const reviewStarted = Date.now();
-  const review = await reviewStyle(ctx, first, `${label}_review`);
+  const review = await reviewStyle(ctx, first, `${label}_review`, opts.ideaText);
   if (!review || review.failed.length === 0) return { content: first, review };
 
   const reviewMs = Date.now() - reviewStarted;
@@ -161,7 +164,7 @@ async function writeReviewed(
   }
   try {
     const second = await callWriter(ctx, [...messages, ...reviewFixTurn(first, review)], `${label}_review_fix`);
-    const secondReview = await reviewStyle(ctx, second, `${label}_review2`);
+    const secondReview = await reviewStyle(ctx, second, `${label}_review2`, opts.ideaText);
     if (!secondReview) return { content: first, review };
     return reviewedScore(second, secondReview, opts) <= reviewedScore(first, review, opts)
       ? { content: second, review: secondReview }
@@ -278,7 +281,9 @@ async function finishFormulate(ctx: Ctx, job: Extract<DraftJob, { kind: 'formula
     return;
   }
   const recent = await recentForPrompt(ctx.env);
-  const { content, review } = await writeReviewed(ctx, [{ role: 'user', content: draftUser(ideaInput(idea), recent, job.angle) }], 'draft');
+  const { content, review } = await writeReviewed(ctx, [{ role: 'user', content: draftUser(ideaInput(idea), recent, job.angle) }], 'draft', {
+    ideaText: idea.text,
+  });
   const draft = await insertDraft(ctx.env.DB, idea.id, content, defaultPlatforms(ctx.env), review);
   if (idea.status === 'new') await setIdeaStatus(ctx.env.DB, idea.id, 'drafted');
   await showPreview(ctx, draft, { ...idea, status: idea.status === 'new' ? 'drafted' : idea.status }, job.placeholderId);
@@ -319,11 +324,13 @@ async function finishRewrite(ctx: Ctx, job: Extract<DraftJob, { kind: 'regenerat
     ? await writeReviewed(ctx, [{ role: 'user', content: reviseUser(idea, draft, job.notes, history) }], 'revise', {
         allowed: requestedPhrases(job.notes),
         extra: (c) => unchangedViolation(draft, c),
+        ideaText: idea?.text ?? null,
       })
     : await writeReviewed(
         ctx,
         [{ role: 'user', content: regenerateUser(ideaInput(idea, draft), draft, await recentForPrompt(ctx.env)) }],
         'regenerate',
+        { ideaText: idea?.text ?? null },
       );
   const content = revise ? markUnchanged(draft, written.content) : written.content;
   const updated = await replaceDraftContent(ctx.env.DB, draft.id, content, written.review);

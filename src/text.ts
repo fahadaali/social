@@ -92,7 +92,8 @@ export interface Violation {
   message: string;
 }
 
-export function checkDraftLimits(c: DraftContent): Violation[] {
+/** maxWords: حد كلمات لينكدن؛ يتسع للمحتوى شبه الجاهز (src/prompts/fidelity.ts). */
+export function checkDraftLimits(c: DraftContent, maxWords: number = LINKEDIN_MAX_WORDS): Violation[] {
   const v: Violation[] = [];
   const n = c.x_segments.length;
   if (n < X_MIN_TWEETS || n > X_MAX_TWEETS) {
@@ -109,8 +110,8 @@ export function checkDraftLimits(c: DraftContent): Violation[] {
     v.push({ hard: true, message: `نص لينكدن ${chars} حرفاً والحد ${LINKEDIN_MAX_CHARS}` });
   }
   const words = countWords(c.linkedin_text);
-  if (words < LINKEDIN_MIN_WORDS || words > LINKEDIN_MAX_WORDS) {
-    v.push({ hard: false, message: `نص لينكدن ${words} كلمة (المطلوب ${LINKEDIN_MIN_WORDS} إلى ${LINKEDIN_MAX_WORDS})` });
+  if (words < LINKEDIN_MIN_WORDS || words > maxWords) {
+    v.push({ hard: false, message: `نص لينكدن ${words} كلمة (المطلوب ${LINKEDIN_MIN_WORDS} إلى ${maxWords})` });
   }
   const frames = c.snap_script.length;
   if (frames < SNAP_MIN_FRAMES || frames > SNAP_MAX_FRAMES) {

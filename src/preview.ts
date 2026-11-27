@@ -11,6 +11,7 @@ import {
 } from './telegram.ts';
 import { checkStyle } from './style.ts';
 import { reviewLine } from './prompts/review.ts';
+import { DENSITY_LABEL, ideaDensity, linkedinMaxWords } from './prompts/fidelity.ts';
 import { X_MAX_WEIGHTED, checkDraftLimits, xWeightedLength } from './text.ts';
 import { formatRiyadh, parseUtc, type ScheduleOption } from './time.ts';
 
@@ -79,7 +80,8 @@ export function versionLabel(d: Draft): string {
 }
 
 export function header(d: Draft, idea: Idea | null): string {
-  return `📝 مسودة #${d.id} — المحور: ${idea?.pillar ?? '—'} (${versionLabel(d)})`;
+  const mode = idea ? `\n🧩 ${DENSITY_LABEL[ideaDensity(idea.text)]}` : '';
+  return `📝 مسودة #${d.id} — المحور: ${idea?.pillar ?? '—'} (${versionLabel(d)})${mode}`;
 }
 
 function xSection(d: Draft): string {
@@ -118,7 +120,7 @@ export function statusLine(d: Draft): string | null {
   }
 }
 
-function footerSection(d: Draft): string | null {
+function footerSection(d: Draft, idea: Idea | null): string | null {
   const lines: string[] = [];
   if (d.media_id) {
     lines.push('📎 صورة مرفقة — تُنشر مع لينكدن، ومع التغريدة الأولى في X متى أمكن (تبيّنه رسالة التأكيد)');
@@ -128,7 +130,7 @@ function footerSection(d: Draft): string | null {
   }
   if (d.notes) lines.push(`🔎 للتحقق: ${d.notes}`);
   if (d.style_review) lines.push(reviewLine(d.style_review));
-  for (const v of [...checkDraftLimits(d), ...checkStyle(d)]) lines.push(`⚠️ ${v.message}`);
+  for (const v of [...checkDraftLimits(d, linkedinMaxWords(idea?.text)), ...checkStyle(d)]) lines.push(`⚠️ ${v.message}`);
   const status = statusLine(d);
   if (status) lines.push(status);
   return lines.length ? lines.join('\n') : null;
@@ -143,7 +145,7 @@ export function renderPreview(d: Draft, idea: Idea | null): string[] {
     `${header(d, idea)}\n\n${xSection(d)}`,
     `【LinkedIn】\n${d.linkedin_text}`,
     snapSection(d),
-    footerSection(d),
+    footerSection(d, idea),
   ].filter((s): s is string => !!s);
 
   const chunks: string[] = [];
